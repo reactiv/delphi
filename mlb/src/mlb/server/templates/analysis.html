@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Error Analysis — {{ season }}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Error Analysis</h1>
+      <div class="date">{{ season }} Season</div>
+    </div>
+
+    <div class="date-nav">
+      <a href="/">Predictions</a>
+      <a href="/trades">Trades</a>
+      <a href="/settings">Settings</a>
+    </div>
+
+    <!-- Season selector -->
+    <div class="season-nav">
+      {% for s in available_seasons %}
+        {% if s == season %}
+          <span class="season-btn active">{{ s }}</span>
+        {% else %}
+          <a href="/analysis?season={{ s }}" class="season-btn">{{ s }}</a>
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    {% if error %}
+      <div class="error-banner">{{ error }}</div>
+    {% endif %}
+
+    {% if summary and summary.n_games %}
+    <!-- Summary cards -->
+    <div class="summary-grid summary-grid-3">
+      <div class="summary-card">
+        <span class="summary-value">{{ summary.model_auc }}</span>
+        <span class="summary-label">Model AUC</span>
+        {% if summary.market_auc %}
+          <span class="summary-sub {% if summary.model_auc > summary.market_auc %}positive{% elif summary.model_auc < summary.market_auc %}negative{% endif %}">
+            vs {{ summary.market_auc }} mkt
+          </span>
+        {% endif %}
+      </div>
+      <div class="summary-card">
+        <span class="summary-value">{{ summary.model_ll }}</span>
+        <span class="summary-label">Model LL</span>
+        {% if summary.market_ll %}
+          <span class="summary-sub {% if summary.model_ll < summary.market_ll %}positive{% elif summary.model_ll > summary.market_ll %}negative{% endif %}">
+            vs {{ summary.market_ll }} mkt
+          </span>
+        {% endif %}
+      </div>
+      <div class="summary-card">
+        <span class="summary-value">{{ summary.model_brier }}</span>
+        <span class="summary-label">Model Brier</span>
+        {% if summary.market_brier %}
+          <span class="summary-sub {% if summary.model_brier < summary.market_brier %}positive{% elif summary.model_brier > summary.market_brier %}negative{% endif %}">
+            vs {{ summary.market_brier }} mkt
+          </span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="summary-grid">
+      <div class="summary-card">
+        <span class="summary-value">{{ summary.n_games }}</span>
+        <span class="summary-label">Games</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-value">{{ summary.n_with_odds or '—' }}</span>
+        <span class="summary-label">With odds</span>
+      </div>
+    </div>
+
+    {% if clv and clv.trades %}
+    <!-- CLV (Closing Line Value) -->
+    <h2 class="section-title">Closing Line Value</h2>
+    <div class="summary-grid summary-grid-3">
+      <div class="summary-card">
+        <span class="summary-value {% if clv.summary.avg_clv_pp > 0 %}positive{% elif clv.summary.avg_clv_pp < 0 %}negative{% endif %}">
+          {{ '%+.1f' | format(clv.summary.avg_clv_pp) }}pp
+        </span>
+        <span class="summary-label">Avg CLV</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-value {% if clv.summary.weighted_clv_pp > 0 %}positive{% elif clv.summary.weighted_clv_pp < 0 %}negative{% endif %}">
+          {{ '%+.1f' | format(clv.summary.weighted_clv_pp) }}pp
+        </span>
+        <span class="summary-label">$-Weighted CLV</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-value">{{ clv.summary.n_trades }}</span>
+        <span class="summary-label">Trades</span>
+        <span class="summary-sub">{{ '%.0f' | format(clv.summary.pct_positive) }}% +CLV</span>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Matchup</th>
+            <th>Side</th>
+            <th>Paid</th>
+            <th>Close</th>
+            <th>CLV</th>
+            <th>P&L</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in clv.trades %}
+          <tr>
+            <td class="date-col">{{ t.date[5:] }}</td>
+            <td class="matchup-col">{{ t.away }} @ {{ t.home }}</td>
+            <td>{{ t.team_side | upper }}</td>
+            <td>{{ '%.0f' | format(t.fill_price * 100) }}¢</td>
+            <td>{{ '%.0f' | format(t.closing_prob * 100) }}¢</td>
+            <td class="{% if t.clv_pp > 0 %}positive{% elif t.clv_pp < 0 %}negative{% endif %}">
+              {{ '%+.1f' | format(t.clv_pp) }}
+            </td>
+            <td>
+              {% if t.realized_pnl is not none %}
+                <span class="{% if t.realized_pnl > 0 %}positive{% else %}negative{% endif %}">
+                  {{ '%+.2f' | format(t.realized_pnl) }}
+                </span>
+              {% else %}
+                —
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    <!-- Team table -->
+    <h2 class="section-title">Team Performance</h2>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Team</th>
+            <th>N</th>
+            <th>Actual WR</th>
+            <th>Model</th>
+            <th>Err</th>
+            {% if has_market %}
+            <th>Market</th>
+            <th>Err</th>
+            <th>M-Mkt</th>
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in per_team %}
+          <tr>
+            <td class="team-col">{{ t.team }}</td>
+            <td>{{ t.n }}</td>
+            <td>{{ '%.3f' | format(t.actual_wr) }}</td>
+            <td>{{ '%.3f' | format(t.model_pred) }}</td>
+            <td class="{% if t.model_err > 0.02 %}negative{% elif t.model_err < -0.02 %}positive{% endif %}">
+              {{ '%+.3f' | format(t.model_err) }}
+            </td>
+            {% if has_market %}
+            <td>{{ '%.3f' | format(t.market_pred) if t.market_pred is defined else '—' }}</td>
+            <td class="{% if t.market_err is defined %}{% if t.market_err > 0.02 %}negative{% elif t.market_err < -0.02 %}positive{% endif %}{% endif %}">
+              {{ '%+.3f' | format(t.market_err) if t.market_err is defined else '—' }}
+            </td>
+            <td class="{% if t.model_vs_market is defined %}{% if t.model_vs_market > 0.01 %}negative{% elif t.model_vs_market < -0.01 %}positive{% endif %}{% endif %}">
+              {{ '%+.3f' | format(t.model_vs_market) if t.model_vs_market is defined else '—' }}
+            </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Calibration -->
+    <h2 class="section-title">Calibration</h2>
+    <div class="cal-chart">
+      {% for c in calibration %}
+      <div class="cal-row">
+        <span class="cal-label">{{ '%.0f' | format(c.model_pred * 100) }}%</span>
+        <div class="cal-bars">
+          <div class="cal-bar cal-bar-model" style="width: {{ (c.model_pred * 100) | round }}%"
+               title="Model: {{ '%.1f' | format(c.model_pred * 100) }}%"></div>
+          {% if has_market and c.market_pred is defined %}
+          <div class="cal-bar cal-bar-market" style="width: {{ (c.market_pred * 100) | round }}%"
+               title="Market: {{ '%.1f' | format(c.market_pred * 100) }}%"></div>
+          {% endif %}
+          <div class="cal-bar cal-bar-actual" style="width: {{ (c.actual * 100) | round }}%"
+               title="Actual: {{ '%.1f' | format(c.actual * 100) }}%"></div>
+        </div>
+        <span class="cal-actual">{{ '%.0f' | format(c.actual * 100) }}%</span>
+        <span class="cal-n">{{ c.n }}</span>
+      </div>
+      {% endfor %}
+      <div class="cal-legend">
+        <span class="cal-legend-item"><span class="cal-dot cal-dot-model"></span> Model</span>
+        {% if has_market %}
+        <span class="cal-legend-item"><span class="cal-dot cal-dot-market"></span> Market</span>
+        {% endif %}
+        <span class="cal-legend-item"><span class="cal-dot cal-dot-actual"></span> Actual</span>
+      </div>
+    </div>
+
+    <!-- Recent games -->
+    <h2 class="section-title">Recent Games</h2>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Matchup</th>
+            <th>Model</th>
+            {% if has_market %}
+            <th>Market</th>
+            {% endif %}
+            <th>Result</th>
+            <th>Err</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for g in games %}
+          <tr>
+            <td class="date-col">{{ g.date[5:] }}</td>
+            <td class="matchup-col">{{ g.away }} @ {{ g.home }}</td>
+            <td>{{ '%.0f' | format(g.model_prob * 100) }}%</td>
+            {% if has_market %}
+            <td>{{ '%.0f' | format(g.market_prob * 100) if g.market_prob is defined else '—' }}{% if g.market_prob is defined %}%{% endif %}</td>
+            {% endif %}
+            <td>{{ g.home }}{% if g.home_win %} W{% else %} L{% endif %}</td>
+            <td class="{% if (g.model_err | abs) > 0.4 %}negative{% endif %}">
+              {{ '%+.2f' | format(g.model_err) }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    <button class="refresh-btn" onclick="rebuildAnalysis()">Rebuild Analysis</button>
+
+    <div class="footer">
+      {% if built_at %}Analysis built {{ built_at[:16] }} UTC{% endif %}
+      {% if cached %} (cached){% endif %}
+    </div>
+  </div>
+
+  <script>
+    async function rebuildAnalysis() {
+      const btn = document.querySelector('.refresh-btn');
+      btn.disabled = true;
+      btn.textContent = 'Rebuilding...';
+      try {
+        const season = {{ season }};
+        const resp = await fetch('/api/analysis/rebuild?season=' + season, { method: 'POST' });
+        const data = await resp.json();
+        btn.textContent = 'Done — reloading...';
+        setTimeout(() => location.reload(), 500);
+      } catch (e) {
+        btn.textContent = 'Error — try again';
+        btn.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>

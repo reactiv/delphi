@@ -1,0 +1,62 @@
+services:
+  vpn:
+    image: ghcr.io/bubuntux/nordvpn
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
+    environment:
+      - TOKEN=${NORDVPN_TOKEN}
+      - CONNECT=Sweden
+      - TECHNOLOGY=NordLynx
+      - NET_LOCAL=192.168.0.0/16
+    ports:
+      - "8002:8002"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "https://ifconfig.me"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    network_mode: service:vpn
+    depends_on:
+      vpn:
+        condition: service_healthy
+    command: >
+      sh -c "pip install --no-deps -e /mlb 2>/dev/null;
+             pip install --no-deps -e . 2>/dev/null;
+             exec uvicorn trading.server.app:app
+               --host 0.0.0.0 --port 8002
+               --reload --reload-exclude 'data/*'"
+    stop_grace_period: 10s
+    volumes:
+      - .:/app
+      - ../mlb:/mlb
+      - ../cricket:/cricket
+    environment:
+      - MLB_ROOT=/mlb
+      - CRICKET_ROOT=/cricket
+    env_file: .env
+
+  frontend:
+    image: node:22-slim
+    working_dir: /app
+    depends_on:
+      - backend
+    command: sh -c "npm install && npx vite --host 0.0.0.0"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    environment:
+      - VITE_API_TARGET=http://vpn:8002
+
+volumes:
+  frontend_node_modules:

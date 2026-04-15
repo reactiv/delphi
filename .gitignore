@@ -1,3 +1,27 @@
-mlb/
-cricket/
-trading/
+# Monorepo conversion backups
+.nested-git-backups/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+build/
+dist/
+
+# Node
+node_modules/
+
+# Local config and secrets
+.env
+.polymarket_creds.json
+
+# Agent scratch worktrees
+**/.claude/worktrees/
+
+# Model training artifacts
+catboost_info/
+
+# OS
+.DS_Store

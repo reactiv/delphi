@@ -1,0 +1,15 @@
+# Data (too large for git)
+data/raw/
+data/parsed/
+
+# Models
+models/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+
+# OS
+.DS_Store

@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MLB Predictions</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>MLB Predictions</h1>
+      <div class="date">{{ date }}</div>
+      <div class="state-info">
+        {% if state_built_at %}
+          <span class="state-dot"></span>
+          Model updated {{ state_built_at[:10] }}
+        {% else %}
+          <span class="state-dot missing"></span>
+          Model not loaded
+        {% endif %}
+        <span class="ws-status" id="wsStatus" title="Polymarket feed"></span>
+      </div>
+    </div>
+
+    <div class="date-nav">
+      <a href="/?date={{ prev_date }}">&#8592; Prev</a>
+      <a href="/">Today</a>
+      <a href="/?date={{ next_date }}">Next &#8594;</a>
+      <a href="/trades">Trades</a>
+      <a href="/analysis">Analysis</a>
+      <a href="/settings">Settings</a>
+    </div>
+
+    {% if error %}
+      <div class="error-banner">{{ error }}</div>
+    {% endif %}
+
+    {% if games %}
+      {% for g in games %}
+      {% if g.status == 'STATUS_SCHEDULED' %}
+      <div class="game-card" data-game-id="{{ g.game_id }}">
+        <div class="game-meta">
+          <span class="venue">{{ g.venue }} &middot; {{ g.date[11:16] }} UTC</span>
+          {% if g.tradeable and g.confidence == 'full' %}
+            <span class="badge tradeable">Full model</span>
+          {% elif g.confidence == 'no_sp' %}
+            <span class="badge caution">No SP data</span>
+          {% elif g.confidence == 'no_lineup' %}
+            <span class="badge caution">No lineup</span>
+          {% elif not g.tradeable %}
+            <span class="badge low">Low exp SP</span>
+          {% endif %}
+        </div>
+
+        <div class="matchup">
+          <div class="team away">
+            <span class="team-abbr">{{ g.away.abbr }}</span>
+            <span class="team-name">{{ g.away.name }}</span>
+            <span class="team-elo">{{ g.away.elo | int }} Elo</span>
+          </div>
+          <span class="vs">@</span>
+          <div class="team home">
+            <span class="team-abbr">{{ g.home.abbr }}</span>
+            <span class="team-name">{{ g.home.name }}</span>
+            <span class="team-elo">{{ g.home.elo | int }} Elo</span>
+          </div>
+        </div>
+
+        <div class="prob-bar-container">
+          <div class="prob-labels">
+            <span class="prob-label away">{{ (g.away_win_prob * 100) | round(1) }}%</span>
+            <span class="prob-label home">{{ (g.home_win_prob * 100) | round(1) }}%</span>
+          </div>
+          <div class="prob-bar">
+            <div class="away-fill" style="width: {{ (g.away_win_prob * 100) | round(1) }}%"></div>
+            <div class="home-fill" style="width: {{ (g.home_win_prob * 100) | round(1) }}%"></div>
+          </div>
+        </div>
+
+        <!-- Sportsbook odds -->
+        {% if g.odds.has_odds %}
+        <div class="market-row odds-row">
+          <div class="market-prices">
+            <span class="market-label">Book</span>
+            <span class="market-ml">{{ g.home.abbr }} {{ '%+d' | format(g.odds.home_ml) }}</span>
+            <span class="market-sep">/</span>
+            <span class="market-ml">{{ g.away.abbr }} {{ '%+d' | format(g.odds.away_ml) }}</span>
+            <span class="market-mid">{{ '%.1f' | format(g.odds.home_prob * 100) }}%</span>
+          </div>
+          <div class="edge-badge {% if g.odds.edge > 0 %}edge-positive{% elif g.odds.edge < 0 %}edge-negative{% endif %}">
+            {{ '%+.1f' | format(g.odds.edge) }}pp
+          </div>
+        </div>
+        {% endif %}
+
+        <!-- Polymarket prices (populated via initial render + WebSocket updates) -->
+        <div class="market-row" id="market-{{ g.game_id }}" {% if not g.poly.has_market %}style="display:none"{% endif %}>
+          <div class="market-prices">
+            <span class="market-label">Poly</span>
+            <span class="market-mid" id="mid-{{ g.game_id }}">{{ '%.1f' | format(g.poly.home_prob * 100) if g.poly.has_market else '--' }}%</span>
+          </div>
+          <div class="edge-badge {% if g.poly.has_market %}{% if g.poly.edge > 0 %}edge-positive{% elif g.poly.edge < 0 %}edge-negative{% endif %}{% endif %}"
+               id="edge-{{ g.game_id }}">
+            {% if g.poly.has_market %}{{ '%+.1f' | format(g.poly.edge) }}pp{% endif %}
+          </div>
+          <button class="trade-btn" id="trade-{{ g.game_id }}"
+                  {% if not g.poly.has_market or (g.poly.edge | abs) < 5 %}style="display:none"{% endif %}
+                  onclick="placeTrade({{ g.game_id }}, '{{ 'home' if g.poly.edge > 0 else 'away' }}')">
+            Trade
+          </button>
+        </div>
+
+        {% if g.trades.filled > 0 or g.positions.count > 0 %}
+        <div class="position-row">
+          {% if g.trades.filled > 0 %}
+            <span class="position-badge">{{ g.trades.filled }} trade{{ 's' if g.trades.filled != 1 }} &middot; ${{ '%.2f' | format(g.trades.total_cost) }}</span>
+          {% endif %}
+          {% if g.positions.count > 0 %}
+            <span class="position-badge pnl {% if g.positions.pnl > 0 %}edge-positive{% elif g.positions.pnl < 0 %}edge-negative{% endif %}">
+              {{ '%.1f' | format(g.positions.total_size) }} shares &middot; ${{ '%+.2f' | format(g.positions.pnl) }}
+            </span>
+          {% endif %}
+        </div>
+        {% endif %}
+
+        <div class="sp-matchup">
+          <div class="sp-info">
+            {% if g.away_sp %}
+              <span class="sp-name">{{ g.away_sp.name }}</span>
+              <span class="sp-detail">{{ g.away_sp.throws }}HP &middot; rGS {{ g.away_sp.rgs }}</span>
+            {% else %}
+              <span class="sp-tbd">SP TBD</span>
+            {% endif %}
+          </div>
+          <div class="sp-info away">
+            {% if g.home_sp %}
+              <span class="sp-name">{{ g.home_sp.name }}</span>
+              <span class="sp-detail">{{ g.home_sp.throws }}HP &middot; rGS {{ g.home_sp.rgs }}</span>
+            {% else %}
+              <span class="sp-tbd">SP TBD</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <details class="game-details">
+          <summary>Model breakdown</summary>
+          <div class="components">
+            <div class="component">
+              <span>Elo margin</span>
+              <span class="value {% if g.components.team_elo_margin > 0 %}positive{% elif g.components.team_elo_margin < 0 %}negative{% endif %}">
+                {{ '%+.1f' | format(g.components.team_elo_margin) }}
+              </span>
+            </div>
+            <div class="component">
+              <span>Home adv</span>
+              <span class="value positive">+{{ g.components.home_advantage }}</span>
+            </div>
+            <div class="component">
+              <span>Venue adj</span>
+              <span class="value {% if g.components.venue_adj > 0 %}positive{% elif g.components.venue_adj < 0 %}negative{% endif %}">
+                {{ '%+.1f' | format(g.components.venue_adj) }}
+              </span>
+            </div>
+            <div class="component">
+              <span>SP adj</span>
+              <span class="value {% if g.components.sp_adj > 0 %}positive{% elif g.components.sp_adj < 0 %}negative{% endif %}">
+                {{ '%+.1f' | format(g.components.sp_adj) }}
+              </span>
+            </div>
+            <div class="component">
+              <span>BP adj</span>
+              <span class="value {% if g.components.bp_adj > 0 %}positive{% elif g.components.bp_adj < 0 %}negative{% endif %}">
+                {{ '%+.1f' | format(g.components.bp_adj) }}
+              </span>
+            </div>
+            <div class="component">
+              <span>Lineup adj</span>
+              <span class="value {% if g.components.lineup_adj > 0 %}positive{% elif g.components.lineup_adj < 0 %}negative{% endif %}">
+                {{ '%+.1f' | format(g.components.lineup_adj) }}
+              </span>
+            </div>
+            <div class="component">
+              <span>Missing reg</span>
+              <span class="value {% if g.components.missing_adj > 0 %}positive{% elif g.components.missing_adj < 0 %}negative{% endif %}">
+                {{ '%+.1f' | format(g.components.missing_adj) }}
+              </span>
+            </div>
+            <div class="component">
+              <span>Total margin</span>
+              <span class="value {% if g.components.total_margin > 0 %}positive{% elif g.components.total_margin < 0 %}negative{% endif %}">
+                {{ '%+.1f' | format(g.components.total_margin) }}
+              </span>
+            </div>
+          </div>
+        </details>
+      </div>
+      {% endif %}
+      {% endfor %}
+    {% else %}
+      <div class="no-games">
+        <h2>No games scheduled</h2>
+        <p>Try a different date or check back later.</p>
+      </div>
+    {% endif %}
+
+    <button class="refresh-btn" id="refreshBtn" onclick="refreshModel()">
+      Rebuild Model State
+    </button>
+
+    <div class="footer">
+      Elo model &middot; AUC 0.6020 &middot; Powered by BallDontLie API
+    </div>
+  </div>
+
+  <script>
+    // ── Model refresh ──────────────────────────────────────────────────
+    async function refreshModel() {
+      const btn = document.getElementById('refreshBtn');
+      btn.disabled = true;
+      btn.textContent = 'Rebuilding...';
+      try {
+        const resp = await fetch('/api/refresh', { method: 'POST' });
+        const data = await resp.json();
+        if (data.status === 'rebuilding') {
+          btn.textContent = 'Rebuilding (reload page in ~60s)';
+        } else if (data.status === 'already_refreshing') {
+          btn.textContent = 'Already rebuilding...';
+        }
+      } catch (e) {
+        btn.textContent = 'Error — try again';
+        btn.disabled = false;
+      }
+    }
+
+    // ── Polymarket WebSocket price stream ──────────────────────────────
+    let ws = null;
+    let wsReconnectTimer = null;
+    const BET_SIZE = {{ settings.bet_size_usd }};
+    const EDGE_THRESHOLD = {{ settings.edge_threshold_pp }};
+
+    function connectPriceStream() {
+      const statusEl = document.getElementById('wsStatus');
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = proto + '//' + location.host + '/ws/prices';
+
+      ws = new WebSocket(url);
+
+      ws.onopen = function() {
+        statusEl.className = 'ws-status ws-connected';
+        statusEl.title = 'Polymarket feed: connected';
+      };
+
+      ws.onclose = function() {
+        statusEl.className = 'ws-status ws-disconnected';
+        statusEl.title = 'Polymarket feed: disconnected';
+        // Auto-reconnect after 2s
+        clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = setTimeout(connectPriceStream, 2000);
+      };
+
+      ws.onerror = function() {
+        statusEl.className = 'ws-status ws-disconnected';
+      };
+
+      ws.onmessage = function(event) {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'price_update') {
+          updatePrices(msg.games);
+        }
+      };
+    }
+
+    function updatePrices(games) {
+      for (const [gameId, data] of Object.entries(games)) {
+        const row = document.getElementById('market-' + gameId);
+        if (!row) continue;
+
+        // Show the market row
+        row.style.display = '';
+
+        // Update bid/ask/mid
+        const bidEl = document.getElementById('bid-' + gameId);
+        const askEl = document.getElementById('ask-' + gameId);
+        const midEl = document.getElementById('mid-' + gameId);
+        const edgeEl = document.getElementById('edge-' + gameId);
+        const tradeEl = document.getElementById('trade-' + gameId);
+
+        if (bidEl) bidEl.textContent = (data.bid * 100).toFixed(1);
+        if (askEl) askEl.textContent = (data.ask * 100).toFixed(1);
+        if (midEl) midEl.textContent = (data.mid * 100).toFixed(1) + '%';
+
+        // Update edge badge
+        if (edgeEl && data.edge !== null) {
+          const edge = data.edge;
+          const sign = edge >= 0 ? '+' : '';
+          edgeEl.textContent = sign + edge.toFixed(1) + 'pp';
+          edgeEl.className = 'edge-badge ' + (edge > 0 ? 'edge-positive' : edge < 0 ? 'edge-negative' : '');
+
+          // Show/hide trade button based on edge threshold
+          if (tradeEl) {
+            tradeEl.style.display = Math.abs(edge) >= EDGE_THRESHOLD ? '' : 'none';
+            tradeEl.setAttribute('onclick',
+              "placeTrade(" + gameId + ", '" + (edge > 0 ? 'home' : 'away') + "')");
+          }
+        }
+      }
+    }
+
+    // ── Trade placement ────────────────────────────────────────────────
+    async function placeTrade(gameId, side) {
+      const btn = document.getElementById('trade-' + gameId);
+      if (!btn) return;
+
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Placing...';
+
+      try {
+        const resp = await fetch(
+          '/api/trade?game_id=' + gameId + '&side=' + side + '&size_usd=' + BET_SIZE,
+          { method: 'POST' }
+        );
+        const data = await resp.json();
+
+        if (data.success) {
+          btn.textContent = 'Filled @ ' + (data.avg_price ? (data.avg_price * 100).toFixed(1) + '%' : 'ok');
+          btn.className = 'trade-btn trade-filled';
+        } else {
+          btn.textContent = data.error || 'Failed';
+          setTimeout(() => {
+            btn.textContent = origText;
+            btn.disabled = false;
+          }, 3000);
+        }
+      } catch (e) {
+        btn.textContent = 'Error';
+        setTimeout(() => {
+          btn.textContent = origText;
+          btn.disabled = false;
+        }, 3000);
+      }
+    }
+
+    // Connect to price stream on page load
+    connectPriceStream();
+  </script>
+</body>
+</html>

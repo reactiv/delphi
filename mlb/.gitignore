@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+data/
+models/
+*.cbm
+catboost_info/
+results_walkforward.csv
+.venv/
+*.egg-info/
+.env
+.polymarket_creds.json
+.claude/
+.claude/worktrees/

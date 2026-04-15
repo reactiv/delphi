@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trades & Positions</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Trades & Positions</h1>
+    </div>
+
+    <div class="date-nav">
+      <a href="/">Predictions</a>
+      <a href="/analysis">Analysis</a>
+      <a href="/settings">Settings</a>
+    </div>
+
+    <!-- Summary cards -->
+    <div class="summary-grid">
+      <div class="summary-card">
+        <span class="summary-value">{{ summary.filled }}</span>
+        <span class="summary-label">Filled</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-value">${{ '%.2f' | format(summary.total_cost) }}</span>
+        <span class="summary-label">Deployed</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-value {% if summary.realized_pnl > 0 %}positive{% elif summary.realized_pnl < 0 %}negative{% endif %}">${{ '%+.2f' | format(summary.realized_pnl) }}</span>
+        <span class="summary-label">Realized</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-value {% if summary.unrealized_pnl > 0 %}positive{% elif summary.unrealized_pnl < 0 %}negative{% endif %}">${{ '%+.2f' | format(summary.unrealized_pnl) }}</span>
+        <span class="summary-label">Unrealized</span>
+      </div>
+    </div>
+
+    <!-- Active positions -->
+    {% if positions %}
+    <h2 class="section-title">Open Positions</h2>
+    {% for p in positions %}
+    <div class="trade-card">
+      <div class="trade-header">
+        <span class="trade-question">{{ p.outcome }}</span>
+        <span class="pnl-badge {% if p.pnl > 0 %}edge-positive{% elif p.pnl < 0 %}edge-negative{% endif %}">
+          ${{ '%+.2f' | format(p.pnl) }}
+        </span>
+      </div>
+      <div class="trade-details">
+        <span>Size: {{ '%.1f' | format(p.size) }} shares</span>
+        <span>Avg: {{ '%.1f' | format(p.avg_price * 100) }}c</span>
+        <span>Now: {{ '%.1f' | format(p.current_price * 100) }}c</span>
+        <span>Value: ${{ '%.2f' | format(p.current_value) }}</span>
+      </div>
+    </div>
+    {% endfor %}
+    {% endif %}
+
+    <!-- Trade history -->
+    <h2 class="section-title">Trade History</h2>
+    {% if trades %}
+      {% for t in trades %}
+      <div class="trade-card {% if t.status == 'failed' %}trade-failed{% elif t.status == 'settled' %}trade-settled{% endif %}">
+        <div class="trade-header">
+          <span class="trade-question">{{ t.question[:60] }}{% if t.question|length > 60 %}...{% endif %}</span>
+          <span class="trade-status trade-status-{{ t.status }}">{{ t.status }}</span>
+        </div>
+        <div class="trade-details">
+          <span>{{ t.team_side | upper }} &middot; ${{ '%.2f' | format(t.size_usd) }}</span>
+          {% if t.poly_fill_price %}
+            <span>Fill: {{ '%.1f' | format(t.poly_fill_price * 100) }}c</span>
+          {% endif %}
+          <span>Edge: {{ '%+.1f' | format(t.edge_pp) }}pp</span>
+          {% if t.dry_run %}<span class="badge caution">DRY</span>{% endif %}
+        </div>
+        <div class="trade-signal">
+          <span>Model {{ '%.1f' | format(t.model_prob * 100) }}%</span>
+          <span>Poly {{ '%.1f' | format(t.market_prob * 100) }}%</span>
+          {% if t.book_prob > 0 %}
+            <span>Book {{ '%.1f' | format(t.book_prob * 100) }}%</span>
+          {% endif %}
+        </div>
+        {% if t.status == 'settled' and t.realized_pnl is not none %}
+        <div class="trade-settlement">
+          <span>Settled @ {{ '%.0f' | format(t.settle_price * 100) }}c</span>
+          <span class="{% if t.realized_pnl > 0 %}positive{% elif t.realized_pnl < 0 %}negative{% endif %}">
+            P&L: ${{ '%+.2f' | format(t.realized_pnl) }}
+          </span>
+        </div>
+        {% endif %}
+        <div class="trade-time">{{ t.created_at[:16] }} UTC</div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="no-games">
+        <h2>No trades yet</h2>
+        <p>Trades placed from game cards will appear here.</p>
+      </div>
+    {% endif %}
+
+    <div class="footer">
+      Polymarket trading &middot; Elo model AUC 0.6020
+    </div>
+  </div>
+</body>
+</html>
